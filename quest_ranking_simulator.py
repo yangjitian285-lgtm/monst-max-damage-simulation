@@ -1,5 +1,5 @@
 """
-モンスト 最大ダメージ「実在6大クエスト × 全最強キャラ」横断ランキング・シミュレーター
+モンスト 最大ダメージ「実在5大クエスト × 全最強キャラ」横断ランキング・シミュレーター
 ====================================================================================
 各クエストの『実際の属性相性・ボス1ゲージHP・固有ギミック制約・実/紋章可否・移動距離制約』を
 すべて厳密に反映し、全組み合わせを N=100,000回 モンテカルロで横並び検証する。
@@ -9,49 +9,15 @@
   [常設・訓練場] 2. 轟絶「ヴィーラ(究極)」 (木属性 / HP 1.2億 / 属性1.5 / 弱点6倍 / ボス直殴0.5 / 被ダメUP)
   [定期開催]     3. 破界の星墓「アアルの星墓」 (光属性 / 属性超絶2.99 / 弱点9倍 / CBW最大8壁≒256倍)
   [定期開催]     4. 真獣神玉「採掘場・難(光)」 (光属性 / HP残量×地雷倍率 / 実測40〜46兆ベースライン準拠)
-  [定期開催]     5. 黎絶「フォーサー」 (光属性 / 1ゲージ約35億 / 属性超絶2.99 / 弱点10倍 / 敵ふれ1+20n / 実・紋章禁止)
-  [期間限定歴代] 6. 超究極「ラヴェンツァ」 (闇属性 / HP 96.7億 / 属性超絶2.99 / 直殴500×弱点30×赤壁30)
+  [期間限定歴代] 5. 超究極「ラヴェンツァ」 (闇属性 / HP 96.7億 / 属性超絶2.99 / 直殴500×弱点30×赤壁30)
+  ※黎絶「フォーサー」(実・紋章禁止 / 敵ふれ1+20n) は未実装（今後の追加候補）
 """
 import json
-import math
 import random
 from pathlib import Path
 from typing import Dict, List
 
-
-def fmt_jp(n: float) -> str:
-    if n >= 1e20:
-        return f"{n / 1e20:,.3f}垓"
-    if n >= 1e16:
-        return f"{n / 1e16:,.3f}京"
-    if n >= 1e12:
-        return f"{n / 1e12:,.3f}兆"
-    if n >= 1e8:
-        return f"{n / 1e8:,.2f}億"
-    return f"{n:,.0f}"
-
-
-def elem_factor(atk_elem: str, boss_elem: str, up_mode: str) -> float:
-    """Exact attribute multiplier by quest mode ('normal'=1.333, '1.5'=1.5, 'super'=1.99, 'ultra'=2.99)."""
-    adv = {("火", "木"), ("水", "火"), ("木", "水"), ("光", "闇"), ("闇", "光")}
-    dis = {("火", "水"), ("水", "木"), ("木", "火")}
-    if (atk_elem, boss_elem) in adv:
-        return {"normal": 4.0 / 3.0, "1.5": 1.5, "super": 1.99, "ultra": 2.99}[up_mode]
-    if (atk_elem, boss_elem) in dis:
-        return {"normal": 0.66, "1.5": 0.66, "super": 0.5, "ultra": 0.33}[up_mode]
-    return 1.0
-
-
-def summarize(arr: List[int]) -> Dict:
-    arr.sort()
-    n = len(arr)
-    return {
-        "mean": int(sum(arr) / n),
-        "P50": arr[n // 2],
-        "P95": arr[int(n * 0.95)],
-        "P99.9": arr[int(n * 0.999)],
-        "MAX": arr[-1],
-    }
+from monst_common import MINE_QUEST_MULT, SAIKUTSU_Q, elem_factor, fmt_jp, mine_hit_factor, summarize
 
 
 def run_quest_simulations(N: int = 100_000):
@@ -119,7 +85,7 @@ def run_quest_simulations(N: int = 100_000):
         # CBW wall counts (4..8 walls -> 2^4=16 .. 2^8=256)
         cbw_w = rng.choices([4, 5, 6, 7, 8], weights=[10, 20, 30, 25, 15])[0]
         cbw_m = float(2 ** cbw_w)
-        ss_w = 25.0 if cbw_w >= 4 else 15.0
+        ss_w = 25.0  # CBW4壁以上を経由する前提なのでSSも4壁再走25倍
         def_d = 2.0 if rng.random() < 0.50 else 1.0
         slp_ok = rng.random() < 0.89
         rage = 1.15 if rng.random() < 0.60 else 1.10
@@ -147,13 +113,10 @@ def run_quest_simulations(N: int = 100_000):
 
     # =========================================================================
     # QUEST 3: [定期開催・地雷倍率本命] 真獣神玉「採掘場・難(光)」
-    # 実測ベースライン(ヤクモ+ルナ単独で40〜46兆)にキャリブレーションした実効クエスト倍率を算出!
-    # ヤクモ+ルナ(加撃+11,000=36,366, 弱点大なし1.0, 防御なし1.0, 守護獣なし1.0)で10hit2クリ=43兆になる実効倍率Q_cal:
-    #   base_cal = 36366 * 1.2 * 1.5125 * (1.5*2.0*10.0) * (2*3*7.5 + 2*3) * 2.0 * 1.15 = 232,125,000 程度
-    #   -> 43兆 / 2.32e8 = 約 185,000倍相当（HP満タン倍率 × 地雷倍率 × 弱点倍率の総合実測スケール）!
+    # 実測ベースライン(ヤクモ+ルナ単独で40〜46兆)に較正した実効クエスト倍率（monst_common.calibrate_saikutsu_q）。
+    # 10hit = 地雷所持4hit(うち2クリ) + 地雷切れ6hit(クエ地雷倍率なし) として逆算。
     # =========================================================================
-    y_cal_unit = 36_366 * 1.2 * 1.0 * 1.5125 * (1.5 * 2.0 * 10.0) * (2 * 3.0 * 7.5 + 2 * 3.0) * 2.0 * 1.15
-    q_saikutsu_cal = 43e12 / y_cal_unit  # 実測43兆に厳密キャリブレーション!
+    q_saikutsu_cal = SAIKUTSU_Q
 
     # 3A: ヤクモ(武装) フル構成 (カグヤ2.25 / 大典太2.0 / パンドラ2.0 / ハムシル1.25)
     arr = []
@@ -167,7 +130,7 @@ def run_quest_simulations(N: int = 100_000):
         for h in range(hits):
             w += 1
             wd = min(10.0, 1.5 + 0.5 * w)
-            ms = 3.0 if h < 4 else 1.0
+            ms = mine_hit_factor(h)  # 地雷切れ後はクエ地雷倍率を失う
             cr = 7.5 if rng.random() < 0.08 else 1.0
             tot += int(base_y_s * def_d * rage * wd * ms * cr)
         arr.append(tot)
@@ -180,7 +143,7 @@ def run_quest_simulations(N: int = 100_000):
         rem_hp = 1.0e9 * rng.uniform(0.95, 1.0)
         ms_ok = rng.random() < 0.85
         ms_m = 1.5 if ms_ok else 1.0
-        q_eff = q_saikutsu_cal if ms_ok else (q_saikutsu_cal / 10.0)
+        q_eff = q_saikutsu_cal if ms_ok else (q_saikutsu_cal / MINE_QUEST_MULT)
         def_d = 2.0 if rng.random() < 0.50 else 1.0
         slp = 1.5 if rng.random() < 0.99 else 1.0
         rage = 1.15 if rng.random() < 0.60 else 1.10
