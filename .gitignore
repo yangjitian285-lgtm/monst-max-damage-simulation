@@ -1,0 +1,17 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Separate project (Max Hit Count) - keep local only, exclude from this repo
+max_hit_verification_design.md
+
+# Deprecated v1 intermediate outputs
+ultimate_5pillar_report.txt
+ultimate_5pillar_result.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
